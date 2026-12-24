@@ -39,7 +39,6 @@ import kr.hanchae.moyeotrip.controller.chat.response.SearchChatRoomResponse
 import kr.hanchae.moyeotrip.controller.chat.response.UserReportReasonResponse
 import kr.hanchae.moyeotrip.controller.chat.response.WaitlistedJoinApplicationResponse
 import kr.hanchae.moyeotrip.service.chat.ChatRoomService
-import kr.hanchae.moyeotrip.service.search.PopularSearchKeywordService
 import kr.hanchae.moyeotrip.utils.LoginUserId
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -61,7 +60,6 @@ import org.springframework.web.multipart.MultipartFile
 @RequestMapping("/api/v1/chat-rooms")
 class ChatRoomController(
     private val chatRoomService: ChatRoomService,
-    private val popularSearchKeywordService: PopularSearchKeywordService,
 ) : ChatRoomAPISpec {
     @PostMapping(consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     override fun createRoom(
@@ -121,10 +119,7 @@ class ChatRoomController(
         // 무한 스크롤 커서 — 직전 페이지 마지막 roomId. 생략하면 첫 페이지다.
         @RequestParam(required = false) cursor: Long?,
         @RequestParam(defaultValue = "20") limit: Int,
-    ): List<SearchChatRoomResponse> =
-        chatRoomService.searchRooms(userId, keyword, tagId, cursor, limit).also {
-            popularSearchKeywordService.record(keyword)
-        }
+    ): List<SearchChatRoomResponse> = chatRoomService.searchRooms(userId, keyword, tagId, cursor, limit)
 
     @GetMapping("/map")
     override fun getMapRooms(

@@ -43,6 +43,7 @@ class TravelCourseController(
         @RequestParam(required = false) keyword: String?,
     ): List<TravelCourseInformationResponse> =
         chatRoomService.searchPublicCourses(keyword).also {
+            // 통합 검색은 코스·모집 검색을 함께 부른다. 두 번 세지 않도록 인기 검색어는 여기서만 집계한다.
             popularSearchKeywordService.record(keyword)
         }
 

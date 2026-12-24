@@ -13,6 +13,7 @@ import kr.hanchae.moyeotrip.controller.client.KakaoTokenInfoResponse
 import kr.hanchae.moyeotrip.entity.notification.NotificationSetting
 import kr.hanchae.moyeotrip.entity.terms.AgreementTerm
 import kr.hanchae.moyeotrip.entity.terms.AgreementTermCode
+import kr.hanchae.moyeotrip.entity.terms.UserTermsAgreement
 import kr.hanchae.moyeotrip.entity.tour.LegalDongCode
 import kr.hanchae.moyeotrip.entity.user.Gender
 import kr.hanchae.moyeotrip.entity.user.NicknameColor
@@ -46,6 +47,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anySet
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
@@ -789,6 +791,68 @@ class AuthServiceTest {
     }
 
     @Test
+    fun `가입 응답을 받지 못해 같은 닉네임으로 다시 보내면 토큰을 쓰지 않고 성공한다`() {
+        val user = stubSignedUpUserWaitingForProfileImage()
+        val terms = requiredTerms()
+        `when`(agreementTermRepository.findAllByActiveTrueOrderByIdAsc()).thenReturn(terms)
+        `when`(userTermsAgreementRepository.findAllByUserIdAndAgreementTermIdIn(user.id, setOf(1L, 2L)))
+            .thenReturn(terms.take(2).map { UserTermsAgreement(user = user, agreementTerm = it) })
+        val setting = NotificationSetting(user = user, marketingEnabled = true)
+        `when`(notificationSettingRepository.findByUserId(user.id)).thenReturn(setting)
+        `when`(jwtUtil.generateAccessToken(user.id, "따스한 사슴 1234")).thenReturn("access")
+        `when`(jwtUtil.generateRotateId()).thenReturn("rotate")
+        `when`(jwtUtil.generateRefreshToken(user.id, "rotate")).thenReturn("refresh")
+
+        val response = authService.signupWithFirebase(signupRequest())
+
+        assertEquals("access", response.accessToken)
+        assertEquals("refresh", response.refreshToken)
+        assertEquals(SignupState.PROFILE_IMAGE_REQUIRED, response.signupState)
+        assertEquals(NicknameColor.RED, user.information?.nicknameColor)
+        assertEquals(setOf(1L), user.travelStyles.map { it.id }.toSet())
+        assertEquals(false, setting.marketingEnabled)
+        verifyNoInteractions(nicknameCandidateRepository)
+        verify(userRepository, never()).save(any(User::class.java))
+        verify(userTermsAgreementRepository, never()).saveAll(org.mockito.ArgumentMatchers.anyList())
+        verify(notificationSettingRepository, never()).save(any(NotificationSetting::class.java))
+    }
+
+    @Test
+    fun `다시 보낸 가입 요청도 필수 약관에 동의해야 한다`() {
+        stubSignedUpUserWaitingForProfileImage()
+        `when`(agreementTermRepository.findAllByActiveTrueOrderByIdAsc()).thenReturn(requiredTerms())
+
+        val exception =
+            assertThrows(BaseException::class.java) {
+                authService.signupWithFirebase(signupRequest(agreedTermIds = setOf(1L)))
+            }
+
+        assertEquals(ErrorCode.REQUIRED_TERMS_NOT_AGREED, exception.errorCode)
+    }
+
+    @Test
+    fun `저장된 닉네임과 다른 닉네임으로 다시 보내면 닉네임 선택 토큰을 확인한다`() {
+        stubSignedUpUserWaitingForProfileImage(nickname = "고요한 여우 5678")
+        `when`(agreementTermRepository.findAllByActiveTrueOrderByIdAsc()).thenReturn(requiredTerms())
+        `when`(nicknameCandidateRepository.consume("selection-token")).thenReturn(emptyMap())
+
+        val exception = assertThrows(BaseException::class.java) { authService.signupWithFirebase(signupRequest()) }
+
+        assertEquals(ErrorCode.INVALID_NICKNAME_SELECTION, exception.errorCode)
+    }
+
+    @Test
+    fun `탈퇴한 사용자는 같은 가입 요청을 다시 보내도 토큰을 받을 수 없다`() {
+        val user = stubSignedUpUserWaitingForProfileImage()
+        user.withdraw()
+        `when`(agreementTermRepository.findAllByActiveTrueOrderByIdAsc()).thenReturn(requiredTerms())
+
+        assertThrows(kr.hanchae.moyeotrip.exception.UserNotFoundException::class.java) {
+            authService.signupWithFirebase(signupRequest())
+        }
+    }
+
+    @Test
     fun `유효하지 않은 refresh token은 재발급할 수 없다`() {
         `when`(jwtUtil.validateToken(jwtUtil.refreshKey, "refresh")).thenReturn(false)
 
@@ -866,6 +930,21 @@ class AuthServiceTest {
             .thenReturn(FirebaseIdentity("uid", "user@example.com", ProviderType.EMAIL))
         `when`(userAuthIdentityRepository.findByProviderTypeAndProviderUserId(ProviderType.EMAIL, "uid")).thenReturn(null)
         `when`(userRepository.findByEmail("user@example.com")).thenReturn(null)
+    }
+
+    private fun stubSignedUpUserWaitingForProfileImage(nickname: String = "따스한 사슴 1234"): User {
+        val user =
+            User.createFirebaseUser(
+                email = "user@example.com",
+                nickname = nickname,
+                nicknameColor = NicknameColor.RED,
+                userRole = UserRole.ROLE_USER,
+            )
+        `when`(firebaseAuthenticationClient.verifyIdToken("id-token"))
+            .thenReturn(FirebaseIdentity("uid", "user@example.com", ProviderType.EMAIL))
+        `when`(userAuthIdentityRepository.findByProviderTypeAndProviderUserId(ProviderType.EMAIL, "uid"))
+            .thenReturn(UserAuthIdentity(user = user, providerType = ProviderType.EMAIL, providerUserId = "uid"))
+        return user
     }
 
     private fun signupRequest(

@@ -5,7 +5,6 @@ import kr.hanchae.moyeotrip.controller.chat.request.CreateChatRoomRequest
 import kr.hanchae.moyeotrip.controller.chat.response.CreateChatRoomNoticeResponse
 import kr.hanchae.moyeotrip.controller.chat.response.CreateChatRoomResponse
 import kr.hanchae.moyeotrip.service.chat.ChatRoomService
-import kr.hanchae.moyeotrip.service.search.PopularSearchKeywordService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
@@ -16,8 +15,7 @@ import org.springframework.web.multipart.MultipartFile
 
 class ChatRoomControllerContractTest {
     private val chatRoomService = mock(ChatRoomService::class.java)
-    private val popularSearchKeywordService = mock(PopularSearchKeywordService::class.java)
-    private val controller = ChatRoomController(chatRoomService, popularSearchKeywordService)
+    private val controller = ChatRoomController(chatRoomService)
 
     @Test
     fun `채팅방 생성은 생성된 roomId 본문의 201 응답을 반환한다`() {
@@ -51,6 +49,5 @@ class ChatRoomControllerContractTest {
         controller.searchRooms(7L, " 주왕산 ", null, null, 20)
 
         verify(chatRoomService).searchRooms(7L, " 주왕산 ", null, null, 20)
-        verify(popularSearchKeywordService).record(" 주왕산 ")
     }
 }

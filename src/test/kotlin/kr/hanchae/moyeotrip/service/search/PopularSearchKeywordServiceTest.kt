@@ -31,6 +31,36 @@ class PopularSearchKeywordServiceTest {
     }
 
     @Test
+    fun `한 글자와 조합 중인 낱자는 집계하지 않는다`() {
+        listOf("경", "m", "ㄱㅕㅇ", "경ㅈ").forEach(service::record)
+
+        verifyNoInteractions(repository)
+    }
+
+    @Test
+    fun `주소와 지우다 만 주소 조각은 집계하지 않는다`() {
+        listOf(
+            "moyeo-trip.jayden-bin.cc",
+            "moyeo-trip.jayden-bin.",
+            "moyeo-trip.jayden",
+            "moyeo-trip.",
+            "https://example",
+            "user@example",
+        ).forEach(service::record)
+
+        verifyNoInteractions(repository)
+    }
+
+    @Test
+    fun `두 글자 지명과 숫자가 섞인 검색어는 집계한다`() {
+        val keywords = listOf("경주", "동해안 3박4일", "2.5km 산책", "k-pop")
+
+        keywords.forEach(service::record)
+
+        keywords.forEach { verify(repository).increment(it) }
+    }
+
+    @Test
     fun `인기 검색어를 순위와 전일 대비 등락으로 변환한다`() {
         `when`(repository.findTop(5)).thenReturn(
             listOf(

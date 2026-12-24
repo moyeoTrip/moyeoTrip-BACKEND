@@ -185,6 +185,12 @@ class AuthService(
         val travelStyles = validateAndFindTravelStyles(request.travelStyleIds)
         val interestedRegions = validateAndFindInterestedRegions(request.interestedRegionIds)
 
+        // 가입은 저장됐지만 응답을 받지 못한 사용자가 다시 보낸 요청이다. 닉네임 선택 토큰은 첫 요청에서 이미 쓰였고
+        // 닉네임도 본인이 갖고 있으므로, 두 검사를 건너뛰고 나머지 정보만 마지막 요청대로 맞춘 뒤 토큰을 발급한다.
+        if (existingUser != null && existingUser.isSignupRetry(request.nickname)) {
+            return completeSignup(existingUser, request, agreedTerms, travelStyles, interestedRegions)
+        }
+
         val nicknameColor = validateNicknameSelection(request.nicknameSelectionToken, request.nickname)
         val nickname = request.nickname
         if (userRepository.existsByInformationNickname(nickname)) {
@@ -199,12 +205,7 @@ class AuthService(
                     birthDate = request.birthDate,
                 ),
             )
-            existingUser.updateProfile(null, travelStyles.toSet(), interestedRegions.toSet(), request.birthDate, request.gender)
-            request.fcmToken?.let { transferFcmToken(existingUser, it) }
-            existingUser.recordLogin()
-            recordMissingAgreements(existingUser, agreedTerms)
-            updateMarketingNotification(existingUser, agreedTerms.hasMarketingConsent())
-            return makeTokens(existingUser)
+            return completeSignup(existingUser, request, agreedTerms, travelStyles, interestedRegions)
         }
 
         val user =
@@ -229,6 +230,24 @@ class AuthService(
             ),
         )
         return makeTokens(savedUser)
+    }
+
+    private fun User.isSignupRetry(requestedNickname: String): Boolean =
+        signupState == SignupState.PROFILE_IMAGE_REQUIRED && information?.nickname == requestedNickname
+
+    private fun completeSignup(
+        user: User,
+        request: FirebaseSignupRequest,
+        agreedTerms: List<AgreementTerm>,
+        travelStyles: List<TravelStyle>,
+        interestedRegions: List<LegalDongCode>,
+    ): ServiceTokensResponse {
+        user.updateProfile(null, travelStyles.toSet(), interestedRegions.toSet(), request.birthDate, request.gender)
+        request.fcmToken?.let { transferFcmToken(user, it) }
+        user.recordLogin()
+        recordMissingAgreements(user, agreedTerms)
+        updateMarketingNotification(user, agreedTerms.hasMarketingConsent())
+        return makeTokens(user)
     }
 
     private fun transferFcmToken(
