@@ -239,7 +239,7 @@ class ChatRoom(
     fun canChat(): Boolean = chatClosedDateTime == null && status != ChatRoomStatus.CANCELLED
 
     fun canAcceptJoinApplication(today: LocalDate = LocalDate.now()): Boolean =
-        status != ChatRoomStatus.CANCELLED && today < startDate.minusDays(1)
+        status == ChatRoomStatus.RECRUITING && today < startDate.minusDays(1)
 
     fun hasCompletedTrip(today: LocalDate = LocalDate.now()): Boolean =
         status == ChatRoomStatus.CONFIRMED && (endDate ?: startDate).isBefore(today)
@@ -279,6 +279,14 @@ class ChatRoom(
     companion object {
         const val MINIMUM_PARTICIPANTS = 3
         const val MAXIMUM_PARTICIPANTS = 20
+
+        /** 모집 마감일은 여행 시작일보다 최소 이만큼 앞이어야 한다. 화면 안내 「출발 3일 전까지만」과 같은 값이다. */
+        const val RECRUITMENT_DEADLINE_LEAD_DAYS = 3L
+
+        fun isRecruitmentDeadlineAllowed(
+            startDate: LocalDate,
+            recruitmentDeadlineDate: LocalDate,
+        ): Boolean = recruitmentDeadlineDate <= startDate.minusDays(RECRUITMENT_DEADLINE_LEAD_DAYS)
 
         /** 모집의 연령 조건 하한은 **가입 최소 연령과 같다**. 이유는 [AgePolicy] 참고. */
         const val MINIMUM_CONDITION_AGE = AgePolicy.MINIMUM_SIGNUP_AGE

@@ -484,6 +484,7 @@ interface ChatRoomAPISpec {
         summary = "채팅방 모집글 부분 수정",
         description =
             "모집 중인 채팅방의 호스트가 제목, 설명, 여행 일정, 모집 마감일, 인원, 참가비와 썸네일을 수정합니다. " +
+                "여행 시작일이나 모집 마감일을 바꾸면 마감일은 시작 3일 전까지여야 합니다. " +
                 "thumbnail 파트를 생략하면 기존 썸네일을 유지합니다. 방 삭제는 상태를 CANCELLED로 변경하는 기존 API를 사용합니다.",
     )
     @ApiResponses(
@@ -659,13 +660,14 @@ interface ChatRoomAPISpec {
             ),
             ApiResponse(
                 responseCode = "409",
-                description = "이미 참가·신청했거나, 모집이 종료됐거나, 내보내진 모임임",
+                description = "이미 참가·신청했거나, 모집이 종료됐거나, 여행이 확정됐거나, 내보내진 모임임",
                 content = [
                     Content(
                         schema = Schema(implementation = ErrorResponse::class),
                         examples = [
                             ExampleObject(name = "이미 참가 또는 신청함", value = ChatRoomSwaggerExamples.CHAT_ROOM_ALREADY_JOINED),
                             ExampleObject(name = "모집 종료", value = ChatRoomSwaggerExamples.CHAT_ROOM_CLOSED),
+                            ExampleObject(name = "확정된 여행", value = ChatRoomSwaggerExamples.CHAT_ROOM_CONFIRMED_CANNOT_APPLY),
                             ExampleObject(name = "내보내진 모임", value = ChatRoomSwaggerExamples.CHAT_ROOM_KICKED_CANNOT_REAPPLY),
                         ],
                     ),
@@ -843,6 +845,16 @@ interface ChatRoomAPISpec {
                     ),
                 ],
             ),
+            ApiResponse(
+                responseCode = "409",
+                description = "취소된 모집이라 신청을 처리할 수 없음",
+                content = [
+                    Content(
+                        schema = Schema(implementation = ErrorResponse::class),
+                        examples = [ExampleObject(name = "모집 종료", value = ChatRoomSwaggerExamples.CHAT_ROOM_CLOSED)],
+                    ),
+                ],
+            ),
         ],
     )
     fun approveApplication(
@@ -867,6 +879,16 @@ interface ChatRoomAPISpec {
                             ExampleObject(name = "채팅방 없음", value = ChatRoomSwaggerExamples.CHAT_ROOM_NOT_FOUND),
                             ExampleObject(name = "승인 대기 참가 신청 없음", value = ChatRoomSwaggerExamples.CHAT_JOIN_APPLICATION_NOT_FOUND),
                         ],
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "409",
+                description = "취소된 모집이라 신청을 처리할 수 없음",
+                content = [
+                    Content(
+                        schema = Schema(implementation = ErrorResponse::class),
+                        examples = [ExampleObject(name = "모집 종료", value = ChatRoomSwaggerExamples.CHAT_ROOM_CLOSED)],
                     ),
                 ],
             ),
@@ -1735,7 +1757,7 @@ private object ChatRoomSwaggerExamples {
     const val INVALID_CHAT_ROOM_AGE_RESTRICTION = """{"code":40009,"errorMessage":"최소 나이는 최대 나이보다 작거나 같아야 합니다."}"""
     const val INVALID_MINIMUM_PARTICIPANTS = """{"code":40034,"errorMessage":"최소 출발 인원은 3명 이상이며 최대 참가 인원 이하여야 합니다."}"""
     const val PAST_CHAT_ROOM_START_DATE = """{"code":40035,"errorMessage":"여행 시작일은 오늘 또는 미래 날짜여야 합니다."}"""
-    const val INVALID_RECRUITMENT_DEADLINE = """{"code":40036,"errorMessage":"모집 마감일은 여행 시작일 이하여야 합니다."}"""
+    const val INVALID_RECRUITMENT_DEADLINE = """{"code":40036,"errorMessage":"모집 마감일은 여행 시작 3일 전까지만 정할 수 있어요."}"""
     const val PAST_RECRUITMENT_DEADLINE_DATE = """{"code":40038,"errorMessage":"모집 마감일은 오늘 또는 미래 날짜여야 합니다."}"""
     const val CHAT_ROOM_THUMBNAIL_REQUIRED = """{"code":40041,"errorMessage":"채팅방 썸네일 이미지는 필수입니다."}"""
     const val INVALID_CHAT_ROOM_THUMBNAIL = """{"code":40042,"errorMessage":"채팅방 썸네일은 비어 있지 않은 20MB 이하 이미지 파일이어야 합니다."}"""
@@ -1755,6 +1777,8 @@ private object ChatRoomSwaggerExamples {
     const val INVALID_CHAT_ROOM_STATUS = """{"code":40910,"errorMessage":"변경할 수 없는 여행 상태입니다."}"""
     const val CHAT_ROOM_KICKED_CANNOT_REAPPLY =
         """{"code":40925,"errorMessage":"내보내진 모임에는 다시 신청할 수 없습니다."}"""
+    const val CHAT_ROOM_CONFIRMED_CANNOT_APPLY =
+        """{"code":40926,"errorMessage":"이미 확정된 여행이라 신청할 수 없어요."}"""
 
     const val CHAT_ROOM_PARTICIPANTS_NOT_ENOUGH =
         """{"code":40924,"errorMessage":"최소 출발 인원을 채워야 여행을 확정할 수 있습니다."}"""

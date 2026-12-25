@@ -44,7 +44,7 @@ enum class ErrorCode(
     MALFORMED_REQUEST_BODY(HttpStatus.BAD_REQUEST, 40033, "요청 본문의 JSON 형식이 올바르지 않습니다."),
     INVALID_MINIMUM_PARTICIPANTS(HttpStatus.BAD_REQUEST, 40034, "최소 출발 인원은 3명 이상이며 최대 참가 인원 이하여야 합니다."),
     PAST_CHAT_ROOM_START_DATE(HttpStatus.BAD_REQUEST, 40035, "여행 시작일은 오늘 또는 미래 날짜여야 합니다."),
-    INVALID_RECRUITMENT_DEADLINE(HttpStatus.BAD_REQUEST, 40036, "모집 마감일은 여행 시작일 이하여야 합니다."),
+    INVALID_RECRUITMENT_DEADLINE(HttpStatus.BAD_REQUEST, 40036, "모집 마감일은 여행 시작 3일 전까지만 정할 수 있어요."),
     INVALID_TOURISM_IMAGE_URL(HttpStatus.BAD_REQUEST, 40037, "관광 이미지 URL은 공식 VisitKorea HTTPS 이미지 주소여야 합니다."),
     PAST_RECRUITMENT_DEADLINE_DATE(HttpStatus.BAD_REQUEST, 40038, "모집 마감일은 오늘 또는 미래 날짜여야 합니다."),
     SELF_FEED_REPORT_NOT_ALLOWED(HttpStatus.BAD_REQUEST, 40039, "본인이 작성한 피드는 신고할 수 없습니다."),
@@ -135,6 +135,9 @@ enum class ErrorCode(
 
     // BE-34 · 내보내진 사람의 재신청. 세 플랫폼이 「이 모임에는 다시 신청할 수 없어요」라고 적는데 서버가 막지 않았다.
     CHAT_ROOM_KICKED_CANNOT_REAPPLY(HttpStatus.CONFLICT, 40925, "내보내진 모임에는 다시 신청할 수 없습니다."),
+
+    // 확정하면 신청을 닫는다. 화면이 「확정하면 모집이 닫혀요」라고 안내한다. 앱이 이 문장을 그대로 보여 준다.
+    CHAT_ROOM_CONFIRMED_CANNOT_APPLY(HttpStatus.CONFLICT, 40926, "이미 확정된 여행이라 신청할 수 없어요."),
 
     // 요청 한도 초과는 42900부터 시작
     PROFILE_IMAGE_GENERATION_LIMIT(HttpStatus.TOO_MANY_REQUESTS, 42900, "프로필 이미지는 사용자당 최대 3번까지 생성할 수 있습니다."),

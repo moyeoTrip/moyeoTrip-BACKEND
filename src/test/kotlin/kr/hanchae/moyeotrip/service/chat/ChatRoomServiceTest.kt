@@ -52,6 +52,7 @@ import kr.hanchae.moyeotrip.entity.user.UserInformation
 import kr.hanchae.moyeotrip.entity.user.UserRole
 import kr.hanchae.moyeotrip.exception.BaseException
 import kr.hanchae.moyeotrip.exception.ErrorCode
+import kr.hanchae.moyeotrip.exception.UserNotFoundException
 import kr.hanchae.moyeotrip.repository.ChatMessageRepository
 import kr.hanchae.moyeotrip.repository.ChatPollOptionRepository
 import kr.hanchae.moyeotrip.repository.ChatPollVoteRepository
@@ -1876,6 +1877,58 @@ class ChatRoomServiceTest {
     }
 
     @Test
+    fun `모집 마감일은 여행 시작 3일 전까지만 정해 채팅방을 만들 수 있다`() {
+        val startDate = LocalDate.now().plusDays(10)
+        val base = createRoomRequest(TripType.DAY_TRIP, endDate = null).copy(startDate = startDate)
+
+        listOf(0L, 1L, 2L).forEach { daysBefore ->
+            val request = base.copy(recruitmentDeadlineDate = startDate.minusDays(daysBefore))
+            assertEquals(
+                ErrorCode.INVALID_RECRUITMENT_DEADLINE,
+                assertThrows(BaseException::class.java) { service.createRoom(1L, request) }.errorCode,
+            )
+        }
+        verifyNoInteractions(userRepository)
+
+        // 정확히 3일 전은 날짜 검사를 지나 사용자 조회까지 간다.
+        `when`(userRepository.findById(1L)).thenReturn(Optional.empty())
+        assertThrows(UserNotFoundException::class.java) {
+            service.createRoom(1L, base.copy(recruitmentDeadlineDate = startDate.minusDays(3)))
+        }
+    }
+
+    @Test
+    fun `마감일이 출발에 가까운 기존 모집도 날짜를 그대로 두면 소개글을 고칠 수 있다`() {
+        val startDate = LocalDate.now().plusDays(2)
+        val room = room(user(1L), startDate = startDate, endDate = startDate.plusDays(1), recruitmentDeadlineDate = startDate.minusDays(1))
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
+        `when`(participantRepository.countByChatRoomId(10L)).thenReturn(2L)
+        `when`(messageRepository.saveAndFlush(any(ChatMessage::class.java))).thenAnswer { it.arguments[0] }
+
+        service.updateRoom(1L, 10L, updateRoomRequest(startDate, startDate.minusDays(1)))
+
+        assertEquals("새 소개글", room.description)
+    }
+
+    @Test
+    fun `모집 날짜를 바꾸면 마감일은 여행 시작 3일 전까지여야 한다`() {
+        val startDate = LocalDate.now().plusDays(10)
+        val room = room(user(1L), startDate = startDate, endDate = startDate.plusDays(1), recruitmentDeadlineDate = startDate.minusDays(3))
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
+
+        val deadlineMovedLater = updateRoomRequest(startDate, startDate.minusDays(2))
+        val startMovedEarlier = updateRoomRequest(startDate.minusDays(1), startDate.minusDays(3))
+
+        listOf(deadlineMovedLater, startMovedEarlier).forEach { request ->
+            assertEquals(
+                ErrorCode.INVALID_RECRUITMENT_DEADLINE,
+                assertThrows(BaseException::class.java) { service.updateRoom(1L, 10L, request) }.errorCode,
+            )
+        }
+        verifyNoInteractions(messageRepository)
+    }
+
+    @Test
     fun `현재 참가자보다 최대 인원을 작게 수정할 수 없다`() {
         val room = room(user(1L), maxParticipants = 6)
         val startDate = LocalDate.now().plusDays(12)
@@ -2484,6 +2537,35 @@ class ChatRoomServiceTest {
     }
 
     @Test
+    fun `확정된 여행에는 승인 방식과 상관없이 새로 신청할 수 없다`() {
+        JoinApprovalMode.entries.forEach { mode ->
+            `when`(roomRepository.findByIdForUpdate(10L))
+                .thenReturn(room(user(1L), status = ChatRoomStatus.CONFIRMED, joinApprovalMode = mode))
+
+            val exception =
+                assertThrows(BaseException::class.java) {
+                    service.applyToJoin(2L, 10L, JoinChatRoomRequest("함께 가고 싶어요 잘 부탁드립니다"))
+                }
+
+            assertEquals(ErrorCode.CHAT_ROOM_CONFIRMED_CANNOT_APPLY, exception.errorCode)
+        }
+        verifyNoInteractions(applicationRepository, participantRepository, messageRepository, notificationService)
+    }
+
+    @Test
+    fun `확정된 여행의 채팅방 상세는 조건을 충족해도 canApply를 false로 반환한다`() {
+        val applicant = profiledUser(2L, Gender.F, LocalDate.now().minusYears(30))
+        `when`(userRepository.findById(2L)).thenReturn(Optional.of(applicant))
+        `when`(roomRepository.findById(10L)).thenReturn(
+            Optional.of(room(user(1L))),
+            Optional.of(room(user(1L), status = ChatRoomStatus.CONFIRMED)),
+        )
+
+        assertEquals(true, service.getRoom(2L, 10L).canApply)
+        assertEquals(false, service.getRoom(2L, 10L).canApply)
+    }
+
+    @Test
     fun `마감된 방이거나 이미 참가 신청 중이면 채팅방 상세의 canApply는 false다`() {
         val tomorrow = LocalDate.now().plusDays(1)
         val closedRoom =
@@ -2655,6 +2737,63 @@ class ChatRoomServiceTest {
     }
 
     @Test
+    fun `응답 시한이 지난 신청은 자동으로 거절하고 신청자에게 알린다`() {
+        listOf(ChatRoomStatus.RECRUITING, ChatRoomStatus.CONFIRMED).forEachIndexed { index, status ->
+            val application = pendingApplication(room(user(1L), status = status), id = 30L + index)
+
+            assertEquals(true, service.autoRejectApplication(10L, application.id, LocalDateTime.now().plusHours(49)))
+
+            assertEquals(JoinApplicationStatus.REJECTED, application.status)
+            verify(notificationService).notifyApplicationAutoRejected(application.chatRoom, application.user, application.id)
+        }
+    }
+
+    @Test
+    fun `같은 신청을 여러 번 자동 거절해도 한 번만 처리한다`() {
+        val application = pendingApplication(room(user(1L)))
+        val now = LocalDateTime.now().plusHours(49)
+
+        assertEquals(true, service.autoRejectApplication(10L, 30L, now))
+        assertEquals(false, service.autoRejectApplication(10L, 30L, now))
+
+        verify(notificationService).notifyApplicationAutoRejected(application.chatRoom, application.user, 30L)
+    }
+
+    @Test
+    fun `시한이 남았거나 대기열이거나 취소된 모집이거나 끝난 여행이면 자동 거절하지 않는다`() {
+        val now = LocalDateTime.now().plusHours(49)
+        val endedRoom =
+            room(
+                user(1L),
+                status = ChatRoomStatus.CONFIRMED,
+                startDate = LocalDate.now().minusDays(3),
+                endDate = LocalDate.now().minusDays(1),
+                recruitmentDeadlineDate = LocalDate.now().minusDays(5),
+            )
+
+        pendingApplication(room(user(1L)))
+        assertEquals(false, service.autoRejectApplication(10L, 30L, LocalDateTime.now().plusHours(47)))
+        pendingApplication(room(user(1L))).moveToWaitlist()
+        assertEquals(false, service.autoRejectApplication(10L, 30L, now))
+        pendingApplication(room(user(1L), status = ChatRoomStatus.CANCELLED))
+        assertEquals(false, service.autoRejectApplication(10L, 30L, now))
+        pendingApplication(endedRoom)
+        assertEquals(false, service.autoRejectApplication(10L, 30L, now))
+
+        verifyNoInteractions(notificationService)
+    }
+
+    private fun pendingApplication(
+        room: ChatRoom,
+        id: Long = 30L,
+    ): ChatRoomJoinApplication {
+        val application = ChatRoomJoinApplication(id = id, chatRoom = room, user = user(2L), applicationMessage = "신청합니다")
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
+        `when`(applicationRepository.findByIdAndChatRoomId(id, 10L)).thenReturn(application)
+        return application
+    }
+
+    @Test
     fun `호스트는 모집 중인 여행을 확정할 수 있다`() {
         val room = room(user(1L))
         `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
@@ -2713,6 +2852,93 @@ class ChatRoomServiceTest {
             }
 
         assertEquals(ErrorCode.CHAT_ROOM_KICKED_CANNOT_REAPPLY, exception.errorCode)
+    }
+
+    @Test
+    fun `취소된 모집에 남은 신청은 승인할 수 없다`() {
+        // 취소해도 신청 행은 PENDING 으로 남는다. 막지 않으면 닫힌 방에 참가자가 새로 들어가고 승인 알림까지 간다.
+        val room = room(user(1L), status = ChatRoomStatus.CANCELLED)
+        val application =
+            ChatRoomJoinApplication(id = 30L, chatRoom = room, user = user(2L), applicationMessage = "신청합니다")
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
+        `when`(applicationRepository.findByIdAndChatRoomId(30L, 10L)).thenReturn(application)
+        `when`(participantRepository.save(any(ChatRoomParticipant::class.java))).thenAnswer { it.arguments[0] }
+        `when`(messageRepository.saveAndFlush(any(ChatMessage::class.java))).thenAnswer { it.arguments[0] }
+
+        val exception =
+            assertThrows(BaseException::class.java) {
+                service.approveApplication(1L, 10L, 30L)
+            }
+
+        assertEquals(ErrorCode.CHAT_ROOM_CLOSED, exception.errorCode)
+        assertEquals(JoinApplicationStatus.PENDING, application.status)
+        verifyNoInteractions(participantRepository, messageRepository, notificationService)
+    }
+
+    @Test
+    fun `취소된 모집에 남은 신청은 거절할 수 없다`() {
+        // 신청자는 이미 취소 알림을 받았다. 여기에 거절 알림이 또 가면 안 된다.
+        val room = room(user(1L), status = ChatRoomStatus.CANCELLED)
+        val application =
+            ChatRoomJoinApplication(id = 30L, chatRoom = room, user = user(2L), applicationMessage = "신청합니다")
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
+        `when`(applicationRepository.findByIdAndChatRoomId(30L, 10L)).thenReturn(application)
+
+        val exception =
+            assertThrows(BaseException::class.java) {
+                service.rejectApplication(1L, 10L, 30L)
+            }
+
+        assertEquals(ErrorCode.CHAT_ROOM_CLOSED, exception.errorCode)
+        assertEquals(JoinApplicationStatus.PENDING, application.status)
+        verifyNoInteractions(notificationService)
+    }
+
+    @Test
+    fun `취소된 모집에는 새로 신청할 수 없다`() {
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room(user(1L), status = ChatRoomStatus.CANCELLED))
+
+        val exception =
+            assertThrows(BaseException::class.java) {
+                service.applyToJoin(2L, 10L, JoinChatRoomRequest("함께 가고 싶어요 잘 부탁드립니다"))
+            }
+
+        assertEquals(ErrorCode.CHAT_ROOM_CLOSED, exception.errorCode)
+        verifyNoInteractions(applicationRepository, participantRepository)
+    }
+
+    @Test
+    fun `취소된 모집에 남은 신청은 신청자가 직접 취소할 수 있다`() {
+        val room = room(user(1L), status = ChatRoomStatus.CANCELLED)
+        val application =
+            ChatRoomJoinApplication(id = 30L, chatRoom = room, user = user(2L), applicationMessage = "신청합니다")
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
+        `when`(
+            applicationRepository.findFirstByChatRoomIdAndUserIdAndStatusInOrderByCreatedDateTimeDescIdDesc(
+                10L,
+                2L,
+                listOf(JoinApplicationStatus.PENDING, JoinApplicationStatus.WAITLISTED),
+            ),
+        ).thenReturn(application)
+
+        service.cancelJoinApplication(2L, 10L)
+
+        verify(applicationRepository).delete(application)
+    }
+
+    @Test
+    fun `여행이 확정된 뒤에도 남은 신청은 승인할 수 있다`() {
+        // 확정 전에 들어온 신청을 어떻게 할지는 따로 정한다. 여기서는 취소된 모집만 막는다.
+        val room = room(user(1L), status = ChatRoomStatus.CONFIRMED)
+        val applicant = user(2L)
+        val application = ChatRoomJoinApplication(id = 30L, chatRoom = room, user = applicant, applicationMessage = "신청합니다")
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
+        `when`(applicationRepository.findByIdAndChatRoomId(30L, 10L)).thenReturn(application)
+        `when`(participantRepository.countByChatRoomId(10L)).thenReturn(2L)
+        `when`(participantRepository.save(any(ChatRoomParticipant::class.java))).thenAnswer { it.arguments[0] }
+        `when`(messageRepository.saveAndFlush(any(ChatMessage::class.java))).thenAnswer { it.arguments[0] }
+
+        assertEquals("JOINED", service.approveApplication(1L, 10L, 30L).result.name)
     }
 
     @Test
@@ -3376,7 +3602,7 @@ class ChatRoomServiceTest {
         minimumParticipants = 3,
         maxParticipants = 4,
         tripType = tripType,
-        startDate = LocalDate.now(),
+        startDate = LocalDate.now().plusDays(3),
         endDate = endDate,
         recruitmentDeadlineDate = LocalDate.now(),
         dayTripStartTime = dayTripStartTime,
@@ -3390,6 +3616,20 @@ class ChatRoomServiceTest {
                 title = "테스트 코스",
                 places = listOf(place(100L, 1, 1, 9, 0), place(101L, 1, 2, 11, 0)),
             ),
+    )
+
+    private fun updateRoomRequest(
+        startDate: LocalDate,
+        recruitmentDeadlineDate: LocalDate,
+    ) = UpdateChatRoomRequest(
+        title = "안동 여행",
+        description = "새 소개글",
+        tripType = TripType.OVERNIGHT,
+        minimumParticipants = 3,
+        maxParticipants = 3,
+        startDate = startDate,
+        endDate = startDate.plusDays(1),
+        recruitmentDeadlineDate = recruitmentDeadlineDate,
     )
 
     private fun validTwoDayCourseUpdate() =

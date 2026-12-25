@@ -174,6 +174,7 @@ class ChatRoomEntityTest {
         assertFalse(room.hasCompletedTrip(START_DATE.plusDays(1)))
 
         room.confirm()
+        assertFalse(room.canAcceptJoinApplication(START_DATE.minusDays(2)))
         assertFalse(room.hasCompletedTrip(START_DATE))
         assertTrue(room.hasCompletedTrip(START_DATE.plusDays(1)))
 

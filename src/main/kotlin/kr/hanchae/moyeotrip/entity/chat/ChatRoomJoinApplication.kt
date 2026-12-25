@@ -38,6 +38,15 @@ class ChatRoomJoinApplication(
     var rejectedDateTime: LocalDateTime? = null
         protected set
 
+    // 호스트가 이 시각까지 응답하지 않으면 자동으로 거절한다. 이 기능 전에 들어온 신청은 null 이며 첫 작업에서 채운다.
+    @Column(name = "auto_reject_datetime")
+    var autoRejectDateTime: LocalDateTime? =
+        if (status == JoinApplicationStatus.PENDING) LocalDateTime.now().plusHours(HOST_RESPONSE_HOURS) else null
+        protected set
+
+    fun isAutoRejectDue(now: LocalDateTime): Boolean =
+        status == JoinApplicationStatus.PENDING && autoRejectDateTime?.let { !it.isAfter(now) } == true
+
     fun moveToWaitlist() {
         check(status == JoinApplicationStatus.PENDING)
         status = JoinApplicationStatus.WAITLISTED
@@ -47,6 +56,11 @@ class ChatRoomJoinApplication(
         check(status == JoinApplicationStatus.PENDING)
         status = JoinApplicationStatus.REJECTED
         rejectedDateTime = now
+    }
+
+    companion object {
+        /** 화면 안내 「48시간 안에 응답하지 않은 신청은 자동으로 거절돼요」와 같은 값이다. */
+        const val HOST_RESPONSE_HOURS = 48L
     }
 }
 

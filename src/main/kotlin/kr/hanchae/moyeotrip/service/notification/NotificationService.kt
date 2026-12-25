@@ -7,6 +7,7 @@ import kr.hanchae.moyeotrip.controller.notification.response.NotificationRespons
 import kr.hanchae.moyeotrip.controller.notification.response.NotificationSettingResponse
 import kr.hanchae.moyeotrip.entity.chat.ChatMessage
 import kr.hanchae.moyeotrip.entity.chat.ChatRoom
+import kr.hanchae.moyeotrip.entity.chat.ChatRoomJoinApplication
 import kr.hanchae.moyeotrip.entity.chat.ChatRoomKickHistory
 import kr.hanchae.moyeotrip.entity.feed.Feed
 import kr.hanchae.moyeotrip.entity.notification.ChatNotificationMode
@@ -328,6 +329,23 @@ class NotificationService(
         )
     }
 
+    /// 호스트가 시한 안에 응답하지 않아 자동으로 거절된 신청. 호스트가 직접 거절한 것으로 읽히지 않게 까닭을 적는다.
+    ///
+    /// 결과는 같은 「거절」이라 알림 종류는 [notifyApplicationRejected] 와 같다.
+    fun notifyApplicationAutoRejected(
+        room: ChatRoom,
+        applicant: User,
+        applicationId: Long,
+    ) {
+        save(
+            applicant,
+            NotificationType.CHAT_ROOM_APPLICATION_REJECTED,
+            "${room.roomTitle} 신청에 ${ChatRoomJoinApplication.HOST_RESPONSE_HOURS}시간 동안 응답이 없어 자동으로 거절되었어요.",
+            room.id,
+            applicationId,
+        )
+    }
+
     fun notifyMessage(message: ChatMessage) {
         val sender = message.sender ?: return
         participantRepository
@@ -391,11 +409,13 @@ class NotificationService(
         val dDay =
             java.time.temporal.ChronoUnit.DAYS
                 .between(java.time.LocalDate.now(), room.recruitmentDeadlineDate)
+        // 화면(세 플랫폼)과 같은 말을 쓴다. 당일은 「D-0」이 아니라 「오늘 마감」이다.
+        val deadlineText = if (dDay == 0L) "오늘 마감" else "마감 D-$dDay"
         participantRepository.findAllByChatRoomIdOrderByCreatedDateTimeAsc(room.id).forEach { participant ->
             save(
                 participant.user,
                 NotificationType.RECRUITMENT_DEADLINE,
-                "마감 D-$dDay · 현재 $participantCount/${room.maxParticipants}명이에요",
+                "$deadlineText · 현재 $participantCount/${room.maxParticipants}명이에요",
                 room.id,
                 room.id * DEADLINE_REFERENCE_MULTIPLIER +
                     java.time.LocalDate

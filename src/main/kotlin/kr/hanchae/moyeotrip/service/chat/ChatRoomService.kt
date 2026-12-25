@@ -92,6 +92,7 @@ import kr.hanchae.moyeotrip.entity.user.User
 import kr.hanchae.moyeotrip.exception.BaseException
 import kr.hanchae.moyeotrip.exception.ErrorCode
 import kr.hanchae.moyeotrip.exception.UserNotFoundException
+import kr.hanchae.moyeotrip.repository.AutoRejectTarget
 import kr.hanchae.moyeotrip.repository.ChatMessageRepository
 import kr.hanchae.moyeotrip.repository.ChatPollOptionRepository
 import kr.hanchae.moyeotrip.repository.ChatPollVoteRepository
@@ -280,7 +281,12 @@ class ChatRoomService(
         if (request.recruitmentDeadlineDate.isBefore(LocalDate.now())) {
             throw BaseException(ErrorCode.PAST_RECRUITMENT_DEADLINE_DATE)
         }
-        if (request.recruitmentDeadlineDate > request.startDate) throw BaseException(ErrorCode.INVALID_RECRUITMENT_DEADLINE)
+        // 규칙이 생기기 전에 만든 모집은 마감일이 출발에 더 가까울 수 있다. 날짜를 그대로 두면 소개글 등은 고칠 수 있게 한다.
+        val datesChanged =
+            request.startDate != room.startDate || request.recruitmentDeadlineDate != room.recruitmentDeadlineDate
+        if (datesChanged && !ChatRoom.isRecruitmentDeadlineAllowed(request.startDate, request.recruitmentDeadlineDate)) {
+            throw BaseException(ErrorCode.INVALID_RECRUITMENT_DEADLINE)
+        }
         if (
             request.minimumParticipants !in ChatRoom.MINIMUM_PARTICIPANTS..ChatRoom.MAXIMUM_PARTICIPANTS ||
             request.maxParticipants !in ChatRoom.MINIMUM_PARTICIPANTS..ChatRoom.MAXIMUM_PARTICIPANTS ||
@@ -703,6 +709,7 @@ class ChatRoomService(
         request: JoinChatRoomRequest,
     ): JoinChatRoomResponse {
         val room = findRoomForUpdate(roomId)
+        if (room.status == ChatRoomStatus.CONFIRMED) throw BaseException(ErrorCode.CHAT_ROOM_CONFIRMED_CANNOT_APPLY)
         if (!room.canAcceptJoinApplication()) throw BaseException(ErrorCode.CHAT_ROOM_CLOSED)
         if (participantRepository.existsByChatRoomIdAndUserId(roomId, userId) ||
             applicationRepository.existsByChatRoomIdAndUserIdAndStatusIn(
@@ -833,6 +840,7 @@ class ChatRoomService(
     ): ApproveJoinApplicationResponse {
         val room = findRoomForUpdate(roomId)
         requireHost(room, hostId)
+        requireNotCancelled(room)
         val application =
             applicationRepository
                 .findByIdAndChatRoomId(applicationId, roomId)
@@ -866,6 +874,7 @@ class ChatRoomService(
     ) {
         val room = findRoomForUpdate(roomId)
         requireHost(room, hostId)
+        requireNotCancelled(room)
         val application =
             applicationRepository
                 .findByIdAndChatRoomId(applicationId, roomId)
@@ -874,6 +883,37 @@ class ChatRoomService(
         application.reject()
         // BE-33 · 거절도 결과다. 알리지 않으면 신청자는 계속 기다린다.
         notificationService.notifyApplicationRejected(room, application.user, applicationId)
+    }
+
+    /** 자동 거절 시각이 없는 옛 신청은 배포 뒤 첫 작업부터 48시간을 센다. */
+    @Transactional
+    fun startAutoRejectCountdown(now: LocalDateTime): Int =
+        applicationRepository.fillMissingAutoRejectDateTime(now.plusHours(ChatRoomJoinApplication.HOST_RESPONSE_HOURS))
+
+    @Transactional(readOnly = true)
+    fun findAutoRejectTargets(now: LocalDateTime): List<AutoRejectTarget> =
+        applicationRepository.findAutoRejectTargets(now, now.toLocalDate())
+
+    /**
+     * 응답 시한이 지난 신청 한 건을 거절한다. 승인·거절과 같은 채팅방 잠금을 잡은 뒤 상태를 다시 읽으므로,
+     * 그 사이 호스트나 다른 서버가 처리했으면 아무것도 하지 않는다.
+     */
+    @Transactional
+    fun autoRejectApplication(
+        roomId: Long,
+        applicationId: Long,
+        now: LocalDateTime,
+    ): Boolean {
+        val room = roomRepository.findByIdForUpdate(roomId) ?: return false
+        if (room.hasEnded(now.toLocalDate())) return false
+        val application =
+            applicationRepository
+                .findByIdAndChatRoomId(applicationId, roomId)
+                ?.takeIf { it.isAutoRejectDue(now) }
+                ?: return false
+        application.reject()
+        notificationService.notifyApplicationAutoRejected(room, application.user, applicationId)
+        return true
     }
 
     @Transactional
@@ -2157,6 +2197,11 @@ class ChatRoomService(
         if (room.host.id != userId) throw BaseException(ErrorCode.CHAT_ROOM_HOST_REQUIRED)
     }
 
+    /** 취소된 모집에도 신청 행은 남는다. 그 신청을 승인·거절하면 닫힌 방에 참가자가 생기거나 결과 알림이 잘못 간다. */
+    private fun requireNotCancelled(room: ChatRoom) {
+        if (room.status == ChatRoomStatus.CANCELLED) throw BaseException(ErrorCode.CHAT_ROOM_CLOSED)
+    }
+
     private fun findRoom(id: Long): ChatRoom {
         val room =
             roomRepository.findById(id).orElseThrow {
@@ -2316,7 +2361,7 @@ private fun validateRoomDates(
 ) {
     if (request.startDate.isBefore(today)) throw BaseException(ErrorCode.PAST_CHAT_ROOM_START_DATE)
     if (request.recruitmentDeadlineDate.isBefore(today)) throw BaseException(ErrorCode.PAST_RECRUITMENT_DEADLINE_DATE)
-    if (request.recruitmentDeadlineDate.isAfter(request.startDate)) {
+    if (!ChatRoom.isRecruitmentDeadlineAllowed(request.startDate, request.recruitmentDeadlineDate)) {
         throw BaseException(ErrorCode.INVALID_RECRUITMENT_DEADLINE)
     }
     if (request.meetingDateTime.toLocalDate().isAfter(request.startDate)) {

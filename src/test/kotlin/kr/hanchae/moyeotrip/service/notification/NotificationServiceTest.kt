@@ -552,6 +552,28 @@ class NotificationServiceTest {
     }
 
     @Test
+    fun `자동 거절과 호스트 거절은 서로 다른 문장으로 신청자에게 알린다`() {
+        val room = room(user(1L, "호스트"))
+        val applicant = user(2L, "신청자")
+        stubNotificationSave()
+
+        service.notifyApplicationAutoRejected(room, applicant, 30L)
+        service.notifyApplicationRejected(room, applicant, 31L)
+
+        val captor = ArgumentCaptor.forClass(Notification::class.java)
+        verify(notificationRepository, org.mockito.Mockito.times(2)).save(captor.capture())
+        assertEquals(
+            listOf(
+                "테스트 방 신청에 48시간 동안 응답이 없어 자동으로 거절되었어요.",
+                "테스트 방 신청이 받아들여지지 않았어요.",
+            ),
+            captor.allValues.map { it.content },
+        )
+        assertTrue(captor.allValues.all { it.type == NotificationType.CHAT_ROOM_APPLICATION_REJECTED })
+        assertTrue(captor.allValues.all { it.recipient === applicant })
+    }
+
+    @Test
     fun `모집 마감 알림은 현재 인원과 디데이를 모든 참가자에게 안내한다`() {
         val host = user(1L, "호스트")
         val member = user(2L, "멤버")
@@ -572,6 +594,31 @@ class NotificationServiceTest {
         verify(notificationRepository, org.mockito.Mockito.times(2)).save(captor.capture())
         assertTrue(captor.allValues.all { it.type == NotificationType.RECRUITMENT_DEADLINE })
         assertTrue(captor.allValues.all { it.content.contains("현재 2/3명") })
+    }
+
+    @Test
+    fun `모집 마감 당일 알림은 디데이 숫자 대신 오늘 마감이라고 안내한다`() {
+        assertEquals("오늘 마감 · 현재 2/3명이에요", recruitmentDeadlineContent(daysLeft = 0))
+    }
+
+    @Test
+    fun `모집 마감 전날까지는 남은 날을 숫자로 안내한다`() {
+        assertEquals("마감 D-1 · 현재 2/3명이에요", recruitmentDeadlineContent(daysLeft = 1))
+    }
+
+    private fun recruitmentDeadlineContent(daysLeft: Long): String {
+        val host = user(1L, "호스트")
+        val room = room(host, recruitmentDeadlineDate = LocalDate.now().plusDays(daysLeft))
+        `when`(participantRepository.countByChatRoomId(10L)).thenReturn(2L)
+        `when`(participantRepository.findAllByChatRoomIdOrderByCreatedDateTimeAsc(10L))
+            .thenReturn(listOf(ChatRoomParticipant(chatRoom = room, user = host, role = ChatParticipantRole.HOST)))
+        stubNotificationSave()
+
+        service.notifyRecruitmentDeadline(room)
+
+        val captor = ArgumentCaptor.forClass(Notification::class.java)
+        verify(notificationRepository).save(captor.capture())
+        return captor.value.content
     }
 
     @Test
@@ -646,18 +693,20 @@ class NotificationServiceTest {
         referenceId = id,
     ).withCreatedAt(LocalDateTime.of(2026, 8, 23, 12, 0).plusMinutes(id))
 
-    private fun room(host: User) =
-        ChatRoom(
-            id = 10L,
-            host = host,
-            course = TravelCourse(id = 5L, type = TravelCourseType.PUBLIC, title = "테스트 코스"),
-            roomTitle = "테스트 방",
-            maxParticipants = 3,
-            startDate = LocalDate.now().plusDays(10),
-            endDate = LocalDate.now().plusDays(11),
-            recruitmentDeadlineDate = LocalDate.now().plusDays(5),
-            meetingDateTime = LocalDate.now().plusDays(10).atStartOfDay(),
-        )
+    private fun room(
+        host: User,
+        recruitmentDeadlineDate: LocalDate = LocalDate.now().plusDays(5),
+    ) = ChatRoom(
+        id = 10L,
+        host = host,
+        course = TravelCourse(id = 5L, type = TravelCourseType.PUBLIC, title = "테스트 코스"),
+        roomTitle = "테스트 방",
+        maxParticipants = 3,
+        startDate = LocalDate.now().plusDays(10),
+        endDate = LocalDate.now().plusDays(11),
+        recruitmentDeadlineDate = recruitmentDeadlineDate,
+        meetingDateTime = LocalDate.now().plusDays(10).atStartOfDay(),
+    )
 
     private fun <T : BaseTimeEntity> T.withCreatedAt(createdAt: LocalDateTime): T {
         BaseTimeEntity::class.java

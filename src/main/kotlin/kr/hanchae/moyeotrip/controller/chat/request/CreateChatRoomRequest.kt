@@ -45,7 +45,7 @@ data class CreateChatRoomRequest(
     val startDate: LocalDate,
     @field:Schema(description = "숙박 여행 종료일. 당일 여행이면 생략합니다.", example = "2026-09-13", nullable = true, type = "string", format = "date")
     val endDate: LocalDate? = null,
-    @field:Schema(description = "참가 신청 마감일", example = "2026-09-09", type = "string", format = "date")
+    @field:Schema(description = "참가 신청 마감일. 여행 시작 3일 전까지", example = "2026-09-09", type = "string", format = "date")
     val recruitmentDeadlineDate: LocalDate,
     @field:Schema(description = "당일 여행 시작 시각. 당일 여행일 때 사용합니다.", example = "09:00", nullable = true)
     val dayTripStartTime: LocalTime? = null,

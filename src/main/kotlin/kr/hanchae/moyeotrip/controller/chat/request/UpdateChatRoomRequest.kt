@@ -32,7 +32,7 @@ data class UpdateChatRoomRequest(
     val startDate: LocalDate,
     @field:Schema(description = "숙박 여행 종료일. 당일치기면 null", nullable = true)
     val endDate: LocalDate? = null,
-    @field:Schema(description = "모집 마감일", example = "2026-09-09")
+    @field:Schema(description = "모집 마감일. 시작일이나 마감일을 바꾸면 여행 시작 3일 전까지", example = "2026-09-09")
     val recruitmentDeadlineDate: LocalDate,
     @field:Schema(description = "당일 여행 시작 시각. 숙박이면 null", nullable = true)
     val dayTripStartTime: LocalTime? = null,
