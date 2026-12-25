@@ -1,9 +1,9 @@
 plugins {
-    kotlin("jvm") version "2.3.21"
-    kotlin("plugin.spring") version "2.3.21"
-    id("org.springframework.boot") version "4.0.6"
+    kotlin("jvm") version "2.4.21"
+    kotlin("plugin.spring") version "2.4.21"
+    id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
-    kotlin("plugin.jpa") version "2.3.21"
+    kotlin("plugin.jpa") version "2.4.21"
     id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
     id("com.google.cloud.tools.jib") version "3.5.3"
 }
@@ -54,8 +54,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
-    implementation("io.sentry:sentry-spring-boot-4-starter:8.48.0")
-    implementation(platform("org.springframework.ai:spring-ai-bom:2.0.0"))
+    implementation("io.sentry:sentry-spring-boot-4-starter:8.69.1")
+    implementation(platform("org.springframework.ai:spring-ai-bom:2.1.1"))
     implementation("org.springframework.ai:spring-ai-starter-model-openai")
 
     // OAuth2 & JWT
@@ -66,9 +66,9 @@ dependencies {
     runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.12.6")
 
     // Secret & Config
-    implementation(platform("io.awspring.cloud:spring-cloud-aws-dependencies:4.1.0"))
-    implementation("io.awspring.cloud:spring-cloud-aws-starter-parameter-store:4.0.2")
-    implementation("org.springframework.cloud:spring-cloud-starter-bootstrap:4.3.2")
+    implementation(platform("io.awspring.cloud:spring-cloud-aws-dependencies:4.2.2"))
+    implementation("io.awspring.cloud:spring-cloud-aws-starter-parameter-store")
+    implementation("org.springframework.cloud:spring-cloud-starter-bootstrap:5.1.1")
 
     // Kotlin
     implementation("org.jetbrains.kotlin:kotlin-reflect")
@@ -77,18 +77,18 @@ dependencies {
 
     // Infrastructures
     runtimeOnly("com.oracle.database.jdbc:ojdbc11:23.26.1.0.0")
-    implementation("org.redisson:redisson-spring-boot-starter:4.3.1")
-    implementation("io.awspring.cloud:spring-cloud-aws-starter-s3:4.0.2")
+    implementation("org.redisson:redisson-spring-boot-starter:4.9.0")
+    implementation("io.awspring.cloud:spring-cloud-aws-starter-s3")
     runtimeOnly("org.flywaydb:flyway-database-oracle")
 
     // Image
     runtimeOnly("com.github.usefulness:webp-imageio:0.11.0")
 
     // Documents
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1")
 
     // Dynamic Query (kotlin-jdsl — 공식 BOM 미발행, 변수로 통일)
-    val kotlinJdslVersion = "3.9.0"
+    val kotlinJdslVersion = "3.10.0"
     implementation("com.linecorp.kotlin-jdsl:jpql-dsl:$kotlinJdslVersion")
     implementation("com.linecorp.kotlin-jdsl:jpql-render:$kotlinJdslVersion")
     implementation("com.linecorp.kotlin-jdsl:spring-data-jpa-boot4-support:$kotlinJdslVersion")
@@ -105,7 +105,7 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
     //Firebase
-    implementation("com.google.firebase:firebase-admin:9.8.0")
+    implementation("com.google.firebase:firebase-admin:9.12.0")
 }
 
 kotlin {
@@ -129,4 +129,11 @@ tasks.withType<Test> {
     systemProperty("junit.jupiter.execution.parallel.enabled", "true")
     systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
     systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
+}
+
+// Boot 4.2 의 Kotlin 2.4 버전 관리가 ktlint 내부 컴파일러까지 끌어올려 ktlint 가 깨지므로, ktlint 설정만 원래 버전으로 둔다.
+configurations.matching { it.name.startsWith("ktlint") }.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin") useVersion("2.3.21")
+    }
 }
