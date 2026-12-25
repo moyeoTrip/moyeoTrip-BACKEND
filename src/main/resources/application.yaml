@@ -10,6 +10,7 @@ spring:
         transcription: none
         speech: none
       moderation: none
+      decision: none
     openai:
       image:
         model: gpt-image-2
