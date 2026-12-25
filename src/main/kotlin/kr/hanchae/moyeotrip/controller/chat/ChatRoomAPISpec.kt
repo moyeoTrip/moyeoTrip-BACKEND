@@ -87,6 +87,7 @@ interface ChatRoomAPISpec {
                             ExampleObject(name = "최소 출발 인원 오류", value = ChatRoomSwaggerExamples.INVALID_MINIMUM_PARTICIPANTS),
                             ExampleObject(name = "과거 여행 시작일 오류", value = ChatRoomSwaggerExamples.PAST_CHAT_ROOM_START_DATE),
                             ExampleObject(name = "과거 모집 마감일 오류", value = ChatRoomSwaggerExamples.PAST_RECRUITMENT_DEADLINE_DATE),
+                            ExampleObject(name = "지난 집합 날짜 오류", value = ChatRoomSwaggerExamples.PAST_MEETING_DATE),
                             ExampleObject(name = "모집 마감일 오류", value = ChatRoomSwaggerExamples.INVALID_RECRUITMENT_DEADLINE),
                             ExampleObject(name = "참가 나이 범위 오류", value = ChatRoomSwaggerExamples.INVALID_CHAT_ROOM_AGE_RESTRICTION),
                             ExampleObject(name = "커스텀 코스 일차·순서 구성 오류", value = ChatRoomSwaggerExamples.INVALID_TRAVEL_COURSE_SCHEDULE),
@@ -574,11 +575,14 @@ interface ChatRoomAPISpec {
             ApiResponse(responseCode = "204", description = "집합 정보 수정 성공. 응답 본문 없음"),
             ApiResponse(
                 responseCode = "400",
-                description = "집합 좌표를 위도·경도 중 하나만 입력했거나 집합일이 여행 시작일 이후임",
+                description = "집합 좌표를 위도·경도 중 하나만 입력했거나, 집합일이 여행 시작일 이후이거나 오늘보다 앞섬(이미 저장된 날짜를 그대로 두면 허용)",
                 content = [
                     Content(
                         schema = Schema(implementation = ErrorResponse::class),
-                        examples = [ExampleObject(value = ChatRoomSwaggerExamples.INVALID_MEETING_INFORMATION)],
+                        examples = [
+                            ExampleObject(name = "집합 정보 오류", value = ChatRoomSwaggerExamples.INVALID_MEETING_INFORMATION),
+                            ExampleObject(name = "지난 집합 날짜 오류", value = ChatRoomSwaggerExamples.PAST_MEETING_DATE),
+                        ],
                     ),
                 ],
             ),
@@ -1757,6 +1761,7 @@ private object ChatRoomSwaggerExamples {
     const val INVALID_CHAT_ROOM_AGE_RESTRICTION = """{"code":40009,"errorMessage":"최소 나이는 최대 나이보다 작거나 같아야 합니다."}"""
     const val INVALID_MINIMUM_PARTICIPANTS = """{"code":40034,"errorMessage":"최소 출발 인원은 3명 이상이며 최대 참가 인원 이하여야 합니다."}"""
     const val PAST_CHAT_ROOM_START_DATE = """{"code":40035,"errorMessage":"여행 시작일은 오늘 또는 미래 날짜여야 합니다."}"""
+    const val PAST_MEETING_DATE = """{"code":40047,"errorMessage":"집합 날짜는 오늘부터 고를 수 있어요."}"""
     const val INVALID_RECRUITMENT_DEADLINE = """{"code":40036,"errorMessage":"모집 마감일은 여행 시작 3일 전까지만 정할 수 있어요."}"""
     const val PAST_RECRUITMENT_DEADLINE_DATE = """{"code":40038,"errorMessage":"모집 마감일은 오늘 또는 미래 날짜여야 합니다."}"""
     const val CHAT_ROOM_THUMBNAIL_REQUIRED = """{"code":40041,"errorMessage":"채팅방 썸네일 이미지는 필수입니다."}"""

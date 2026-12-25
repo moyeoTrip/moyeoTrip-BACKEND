@@ -2282,6 +2282,73 @@ class ChatRoomServiceTest {
     }
 
     @Test
+    fun `집합 날짜를 오늘보다 앞선 날로 바꿀 수 없다`() {
+        val room = room(user(1L))
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
+        val request =
+            UpdateMeetingInfoRequest(
+                meetingLatitude = 37.5547,
+                meetingLongitude = 126.9706,
+                meetingDateTime = LocalDate.now().minusDays(1).atTime(8, 0),
+            )
+
+        val exception = assertThrows(BaseException::class.java) { service.updateMeetingInfo(1L, 10L, request) }
+
+        assertEquals(ErrorCode.PAST_MEETING_DATE, exception.errorCode)
+        assertEquals("집합 날짜는 오늘부터 고를 수 있어요.", exception.errorCode.errorMessage)
+        verifyNoInteractions(messageRepository, notificationService)
+    }
+
+    @Test
+    fun `집합 날짜는 오늘로 바꿀 수 있다`() {
+        val room = room(user(1L))
+        val today = LocalDate.now().atTime(23, 0)
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
+        `when`(messageRepository.saveAndFlush(any(ChatMessage::class.java))).thenAnswer { it.arguments[0] }
+
+        service.updateMeetingInfo(1L, 10L, UpdateMeetingInfoRequest(meetingDateTime = today))
+
+        assertEquals(today, room.meetingDateTime)
+    }
+
+    @Test
+    fun `이미 지난 집합 날짜로 저장된 모임도 날짜를 그대로 두면 장소와 설명은 고칠 수 있다`() {
+        val room = room(user(1L))
+        val pastDateTime = LocalDate.now().minusDays(2).atTime(8, 30)
+        room.updateMeetingInfo(36.0322, 129.3747, null, pastDateTime)
+        `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)
+        `when`(messageRepository.saveAndFlush(any(ChatMessage::class.java))).thenAnswer { it.arguments[0] }
+
+        service.updateMeetingInfo(
+            1L,
+            10L,
+            UpdateMeetingInfoRequest(
+                meetingLatitude = 37.5547,
+                meetingLongitude = 126.9706,
+                meetingDetails = "서울역 1번 출구",
+                meetingDateTime = pastDateTime,
+            ),
+        )
+
+        assertEquals("서울역 1번 출구", room.meetingDetails)
+        assertEquals(pastDateTime, room.meetingDateTime)
+        verify(notificationService).notifyMeetingInfoUpdated(room, 0L)
+    }
+
+    @Test
+    fun `지난 집합 날짜로는 채팅방을 만들 수 없다`() {
+        val request =
+            createRoomRequest(TripType.DAY_TRIP, endDate = null).copy(
+                meetingDateTime = LocalDate.now().minusDays(1).atTime(9, 0),
+            )
+
+        val exception = assertThrows(BaseException::class.java) { service.createRoom(1L, request, nonEmptyThumbnail()) }
+
+        assertEquals(ErrorCode.PAST_MEETING_DATE, exception.errorCode)
+        verifyNoInteractions(userRepository)
+    }
+
+    @Test
     fun `집합 위치는 위도와 경도를 함께 입력해야 한다`() {
         val room = room(user(1L))
         `when`(roomRepository.findByIdForUpdate(10L)).thenReturn(room)

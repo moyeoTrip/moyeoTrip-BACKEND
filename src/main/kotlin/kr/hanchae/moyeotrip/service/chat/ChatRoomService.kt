@@ -617,6 +617,11 @@ class ChatRoomService(
         ) {
             throw BaseException(ErrorCode.INVALID_MEETING_INFORMATION)
         }
+        // 이미 지난 날짜로 저장된 모임도 날짜를 그대로 두면 장소·설명은 고칠 수 있게 한다.
+        val meetingDate = request.meetingDateTime.toLocalDate()
+        if (meetingDate != room.meetingDateTime.toLocalDate() && meetingDate.isBefore(LocalDate.now())) {
+            throw BaseException(ErrorCode.PAST_MEETING_DATE)
+        }
         room.updateMeetingInfo(
             latitude = request.meetingLatitude,
             longitude = request.meetingLongitude,
@@ -2367,6 +2372,7 @@ private fun validateRoomDates(
     if (request.meetingDateTime.toLocalDate().isAfter(request.startDate)) {
         throw BaseException(ErrorCode.INVALID_MEETING_INFORMATION)
     }
+    if (request.meetingDateTime.toLocalDate().isBefore(today)) throw BaseException(ErrorCode.PAST_MEETING_DATE)
 }
 
 private fun validateMinimumParticipants(request: CreateChatRoomRequest) {
