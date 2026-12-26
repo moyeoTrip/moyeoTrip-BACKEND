@@ -250,6 +250,7 @@ interface AuthAPISpec {
                         examples = [
                             ExampleObject(name = "요청 본문 검증 실패", value = AuthSwaggerExamples.BAD_REQUEST),
                             ExampleObject(name = "지원하지 않는 Firebase 제공자", value = AuthSwaggerExamples.INVALID_PROVIDER),
+                            ExampleObject(name = "이메일 형식 오류", value = AuthSwaggerExamples.INVALID_EMAIL_FORMAT),
                         ],
                     ),
                 ],
@@ -310,6 +311,7 @@ interface AuthAPISpec {
                         examples = [
                             ExampleObject(name = "요청 검증 실패", value = AuthSwaggerExamples.BAD_REQUEST),
                             ExampleObject(name = "지원하지 않는 Firebase 제공자", value = AuthSwaggerExamples.INVALID_PROVIDER),
+                            ExampleObject(name = "이메일 형식 오류", value = AuthSwaggerExamples.INVALID_EMAIL_FORMAT),
                             ExampleObject(name = "최소 가입 연령 미달", value = AuthSwaggerExamples.MINIMUM_SIGNUP_AGE_NOT_MET),
                             ExampleObject(name = "닉네임 선택 오류", value = AuthSwaggerExamples.INVALID_NICKNAME_SELECTION),
                             ExampleObject(name = "사용할 수 없는 약관 포함", value = AuthSwaggerExamples.INVALID_TERMS_AGREEMENT),
@@ -395,6 +397,7 @@ interface AuthAPISpec {
                         examples = [
                             ExampleObject(name = "요청 본문 검증 실패", value = AuthSwaggerExamples.BAD_REQUEST),
                             ExampleObject(name = "지원하지 않는 Firebase 제공자", value = AuthSwaggerExamples.INVALID_PROVIDER),
+                            ExampleObject(name = "이메일 형식 오류", value = AuthSwaggerExamples.INVALID_EMAIL_FORMAT),
                         ],
                     ),
                 ],
@@ -546,6 +549,7 @@ private object AuthSwaggerExamples {
     const val BAD_REQUEST = """{"code":40000,"errorMessage":"잘못된 요청입니다."}"""
     const val INVALID_REFRESH_TOKEN = """{"code":40001,"errorMessage":"유효하지 않은 RefreshToken 입니다."}"""
     const val INVALID_PROVIDER = """{"code":40002,"errorMessage":"지원하지 않거나 유효하지 않은 Firebase 로그인 제공자입니다."}"""
+    const val INVALID_EMAIL_FORMAT = """{"code":40048,"errorMessage":"이메일 주소를 다시 확인해 주세요."}"""
     const val INVALID_NICKNAME_SELECTION = """{"code":40003,"errorMessage":"닉네임 선택이 만료되었거나 발급된 후보와 일치하지 않습니다."}"""
     const val REQUIRED_TERMS_NOT_AGREED = """{"code":40012,"errorMessage":"필수 약관에 모두 동의해야 회원가입할 수 있습니다."}"""
     const val INVALID_INTERESTED_REGION_SELECTION = """{"code":40014,"errorMessage":"관심 지역으로 선택할 수 없는 지역 ID가 포함되어 있습니다."}"""

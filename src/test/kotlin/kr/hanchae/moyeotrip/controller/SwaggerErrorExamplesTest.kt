@@ -56,6 +56,7 @@ class SwaggerErrorExamplesTest {
             assertEquals(
                 setOf(
                     "요청 검증 실패",
+                    "이메일 형식 오류",
                     "지원하지 않는 Firebase 제공자",
                     "최소 가입 연령 미달",
                     "닉네임 선택 오류",

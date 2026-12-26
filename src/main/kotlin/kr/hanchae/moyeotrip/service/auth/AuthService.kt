@@ -42,6 +42,7 @@ import kr.hanchae.moyeotrip.repository.TravelStyleRepository
 import kr.hanchae.moyeotrip.repository.UserAuthIdentityRepository
 import kr.hanchae.moyeotrip.repository.UserRepository
 import kr.hanchae.moyeotrip.repository.UserTermsAgreementRepository
+import kr.hanchae.moyeotrip.utils.EmailFormat
 import kr.hanchae.moyeotrip.utils.jwt.JwtUtil
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -131,15 +132,19 @@ class AuthService(
 
     fun loginWithFirebase(request: FirebaseLoginRequest): FirebaseLoginResponse {
         val identity = firebaseAuthenticationClient.verifyIdToken(request.idToken)
-        val user =
-            findUser(identity) ?: return FirebaseLoginResponse(
+        val user = findUser(identity)
+        if (user == null) {
+            identity.requireValidEmailForNewAccount()
+            return FirebaseLoginResponse(
                 isNewUser = true,
                 signupState = SignupState.USER_INFO_REQUIRED,
                 providerType = identity.providerType,
             )
+        }
 
         val withdrawnLoginResult = userService.handleWithdrawnLogin(user)
         if (withdrawnLoginResult == WithdrawnLoginResult.EXPIRED_DELETED) {
+            identity.requireValidEmailForNewAccount()
             return FirebaseLoginResponse(
                 isNewUser = true,
                 signupState = SignupState.USER_INFO_REQUIRED,
@@ -176,8 +181,11 @@ class AuthService(
             if (existingUser.signupState == SignupState.SIGNUP_COMPLETE) {
                 throw AlreadyExistedProviderUserIdException()
             }
-        } else if (identity.email != null && userRepository.findByEmail(identity.email) != null) {
-            throw BaseException(ErrorCode.AUTH_IDENTITY_ALREADY_LINKED, "해당 이메일의 기존 계정에 로그인 수단을 연결해 주세요.")
+        } else {
+            identity.requireValidEmailForNewAccount()
+            if (identity.email != null && userRepository.findByEmail(identity.email) != null) {
+                throw BaseException(ErrorCode.AUTH_IDENTITY_ALREADY_LINKED, "해당 이메일의 기존 계정에 로그인 수단을 연결해 주세요.")
+            }
         }
 
         validateMinimumSignupAge(request.birthDate)
@@ -342,6 +350,7 @@ class AuthService(
         request: FirebaseLoginRequest,
     ): LinkedProvidersResponse {
         val identity = firebaseAuthenticationClient.verifyIdToken(request.idToken)
+        identity.requireValidEmailForNewAccount()
         return linkIdentity(userId, identity.providerType, identity.uid)
     }
 
@@ -378,6 +387,13 @@ class AuthService(
         } catch (exception: IllegalStateException) {
             throw KakaoClientException(ErrorCode.KAKAO_CLIENT_EXCEPTION.errorMessage)
         }
+
+    // 이메일 로그인으로 새 계정을 만들거나 연결할 때만 본다. 이미 가입된 계정의 로그인은 막지 않는다.
+    private fun FirebaseIdentity.requireValidEmailForNewAccount() {
+        if (providerType == ProviderType.EMAIL && !EmailFormat.isValid(email)) {
+            throw BaseException(ErrorCode.INVALID_EMAIL_FORMAT)
+        }
+    }
 
     private fun findUser(identity: FirebaseIdentity): User? =
         userAuthIdentityRepository.findByProviderTypeAndProviderUserId(identity.providerType, identity.uid)?.user

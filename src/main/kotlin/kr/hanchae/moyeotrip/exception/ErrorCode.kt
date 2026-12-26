@@ -56,6 +56,7 @@ enum class ErrorCode(
     SELF_USER_REPORT_NOT_ALLOWED(HttpStatus.BAD_REQUEST, 40045, "자기 자신은 신고할 수 없습니다."),
     SELF_FEED_COMMENT_REPORT_NOT_ALLOWED(HttpStatus.BAD_REQUEST, 40046, "본인이 작성한 댓글은 신고할 수 없습니다."),
     PAST_MEETING_DATE(HttpStatus.BAD_REQUEST, 40047, "집합 날짜는 오늘부터 고를 수 있어요."),
+    INVALID_EMAIL_FORMAT(HttpStatus.BAD_REQUEST, 40048, "이메일 주소를 다시 확인해 주세요."),
 
     // UNAUTHORIZED는 40100부터 시작
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, 40100, "인증되지 않은 사용자입니다."),

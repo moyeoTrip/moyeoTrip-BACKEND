@@ -137,6 +137,48 @@ class AuthServiceTest {
     }
 
     @Test
+    fun `형식이 잘못된 이메일로는 새 계정을 시작할 수 없다`() {
+        `when`(firebaseAuthenticationClient.verifyIdToken("id-token"))
+            .thenReturn(FirebaseIdentity("firebase-uid", "ㅁㅇ@ㄴㄹ.", ProviderType.EMAIL))
+        `when`(userAuthIdentityRepository.findByProviderTypeAndProviderUserId(ProviderType.EMAIL, "firebase-uid")).thenReturn(null)
+
+        val loginException = assertThrows(BaseException::class.java) { authService.loginWithFirebase(FirebaseLoginRequest("id-token")) }
+        val signupException = assertThrows(BaseException::class.java) { authService.signupWithFirebase(signupRequest()) }
+        val linkException =
+            assertThrows(BaseException::class.java) { authService.linkFirebaseIdentity(7L, FirebaseLoginRequest("id-token")) }
+
+        listOf(loginException, signupException, linkException).forEach {
+            assertEquals(ErrorCode.INVALID_EMAIL_FORMAT, it.errorCode)
+            assertEquals("이메일 주소를 다시 확인해 주세요.", it.message)
+        }
+        verify(userRepository, never()).save(any(User::class.java))
+    }
+
+    @Test
+    fun `이미 가입된 계정은 이메일 형식과 상관없이 로그인할 수 있다`() {
+        val user =
+            User.createFirebaseUser(
+                email = "ㅁㅇ@ㄴㄹ.",
+                nickname = "모여트립",
+                nicknameColor = NicknameColor.BLUE,
+                userRole = UserRole.ROLE_USER,
+            )
+        user.selectProfileImage("user/profile/image/selected.png")
+        `when`(firebaseAuthenticationClient.verifyIdToken("id-token"))
+            .thenReturn(FirebaseIdentity("firebase-uid", "ㅁㅇ@ㄴㄹ.", ProviderType.EMAIL))
+        `when`(userAuthIdentityRepository.findByProviderTypeAndProviderUserId(ProviderType.EMAIL, "firebase-uid"))
+            .thenReturn(UserAuthIdentity(user = user, providerType = ProviderType.EMAIL, providerUserId = "firebase-uid"))
+        `when`(jwtUtil.generateAccessToken(0L, "모여트립")).thenReturn("access-token")
+        `when`(jwtUtil.generateRotateId()).thenReturn("rotate-id")
+        `when`(jwtUtil.generateRefreshToken(0L, "rotate-id")).thenReturn("refresh-token")
+
+        val response = authService.loginWithFirebase(FirebaseLoginRequest("id-token"))
+
+        assertFalse(response.isNewUser)
+        assertEquals("access-token", response.accessToken)
+    }
+
+    @Test
     fun `Firebase 회원가입은 완성된 사용자와 서비스 토큰을 생성한다`() {
         val minimumAgeBirthDate = LocalDate.now().minusYears(19)
         val identity = FirebaseIdentity("firebase-uid", "user@example.com", ProviderType.EMAIL)
